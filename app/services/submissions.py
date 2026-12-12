@@ -105,6 +105,7 @@ def permanently_delete_submission(db: Session, submission: Submission) -> None:
 
     unlink_if_exists(submission.signature_path)
     unlink_if_exists(submission.id_document_path)
+    unlink_if_exists(submission.id_document_back_path)
 
     db.delete(submission)
     db.commit()
@@ -129,6 +130,7 @@ def purge_all_archived(db: Session, section_id: int) -> tuple[int, int]:
             db.delete(sub.document)
         unlink_if_exists(sub.signature_path)
         unlink_if_exists(sub.id_document_path)
+        unlink_if_exists(sub.id_document_back_path)
         db.delete(sub)
 
     total_key = section_key(KEY_ARCHIVE_PURGED_TOTAL, section_id)

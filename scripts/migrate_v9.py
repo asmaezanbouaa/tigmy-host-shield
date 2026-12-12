@@ -23,6 +23,8 @@ def add_columns():
     with engine.begin() as conn:
         if missing("apartments", "nightly_rate"):
             conn.execute(text("ALTER TABLE apartments ADD COLUMN nightly_rate INTEGER"))
+        if missing("submissions", "id_document_back_path"):
+            conn.execute(text("ALTER TABLE submissions ADD COLUMN id_document_back_path VARCHAR(512)"))
         if missing("host_sections", "address"):
             conn.execute(text("ALTER TABLE host_sections ADD COLUMN address VARCHAR(255)"))
         if missing("host_sections", "legal_info"):

@@ -79,6 +79,7 @@
       <section class="review-card">
         <h2 class="review-section-label"><span class="review-step">2</span> Pièce d'identité</h2>
         {% if has_id_preview %}
+        {% if has_id_back_preview %}<p class="subtitle" style="margin:0 0 6px"><strong>Recto</strong> (face avec la photo)</p>{% endif %}
         <div class="id-preview-wrap">
           <img
             src="/admin/submissions/{{ submission.public_id }}/id-preview"
@@ -87,6 +88,18 @@
             loading="lazy"
           >
         </div>
+        {% if has_id_back_preview %}
+        <p class="subtitle" style="margin:14px 0 6px"><strong>Verso</strong> (face arrière)</p>
+        <div class="id-preview-wrap">
+          <img
+            src="/admin/submissions/{{ submission.public_id }}/id-preview-back"
+            alt="Verso de la pièce d'identité"
+            class="id-preview-img"
+            loading="lazy"
+          >
+        </div>
+        <a class="btn-link btn-sm" href="/admin/submissions/{{ submission.public_id }}/id-document-back" target="_blank" rel="noopener">Ouvrir le verso d'origine</a>
+        {% endif %}
         <p class="subtitle id-preview-caption">Comparez l'image ci-dessus avec les informations du client. Ouvrez le fichier complet si besoin.</p>
         <a class="btn-link btn-sm" href="/admin/submissions/{{ submission.public_id }}/id-document" target="_blank" rel="noopener">Ouvrir le fichier d'origine</a>
         {% if not submission.id_document_verified_at %}

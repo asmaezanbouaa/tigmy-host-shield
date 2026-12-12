@@ -33,7 +33,9 @@ def purge_expired_id_documents(db: Session) -> int:
     )
     for sub in rows:
         unlink_if_exists(sub.id_document_path)
+        unlink_if_exists(sub.id_document_back_path)
         sub.id_document_path = None
+        sub.id_document_back_path = None
         sub.id_document_verified_at = None
         removed += 1
 

@@ -229,8 +229,11 @@ def _has_id_portrait(gray: np.ndarray) -> bool:
     return any(not lo <= (x + fw / 2) / w <= hi for x, y, fw, fh in faces)
 
 
-def _has_id_text(gray: np.ndarray) -> bool:
-    """ID-style words (MRZ, dates, identity/passport…) spread across the document."""
+def _has_id_text(gray: np.ndarray, strict: bool = True) -> bool:
+    """ID-style words (MRZ, dates, identity/passport…) spread across the document.
+
+    The back of an ID card carries no portrait and fewer ID keywords: with strict=False any printed
+    text spread across the document is enough."""
     try:
         import pytesseract
 
@@ -249,14 +252,16 @@ def _has_id_text(gray: np.ndarray) -> bool:
         if len("".join(ch for ch in text if ch.isalnum())) >= 3 and float(conf) >= 45:
             boxes.append((x, y, x + bw, y + bh))
             words.append(text)
-    if len(boxes) < TEXT_WORDS_MIN or not ID_TEXT.search(" ".join(words)):
+    if len(boxes) < TEXT_WORDS_MIN or (strict and not ID_TEXT.search(" ".join(words))):
         return False
     x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
     x1, y1 = max(b[2] for b in boxes), max(b[3] for b in boxes)
     return (x1 - x0) >= TEXT_SPAN_MIN * w and (y1 - y0) >= TEXT_SPAN_MIN * h
 
 
-def looks_like_id(doc: np.ndarray) -> bool:
+def looks_like_id(doc: np.ndarray, back: bool = False) -> bool:
+    if back:  # verso of an ID card: no portrait expected
+        return any(_has_id_text(v, strict=False) for v in _views(doc))
     return any(_has_id_portrait(v) or _has_id_text(v) for v in _views(doc))
 
 
@@ -278,7 +283,7 @@ def _quality(doc: np.ndarray, metrics: dict) -> IdQualityResult | None:
     return None
 
 
-def check_id_image(data: bytes, filename: str = "") -> IdQualityResult:
+def check_id_image(data: bytes, filename: str = "", side: str = "front") -> IdQualityResult:
     original = _decode(data, filename)
     if original is None or original.size == 0:
         return _fail("unreadable")
@@ -302,7 +307,7 @@ def check_id_image(data: bytes, filename: str = "") -> IdQualityResult:
     # First: is it an ID at all? Random pictures are refused with that reason, nothing else.
     doc = None
     for cand, extra in candidates:
-        if looks_like_id(cand):
+        if looks_like_id(cand, back=side == "back"):
             doc = cand
             metrics.update(extra)
             break

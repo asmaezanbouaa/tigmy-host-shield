@@ -179,6 +179,8 @@ class Submission(Base):
     id_document_type: Mapped[str] = mapped_column(String(64))
     id_document_number: Mapped[str] = mapped_column(String(128))
     id_document_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    # Back side (verso) of a national ID card; only set for that document type.
+    id_document_back_path: Mapped[str | None] = mapped_column(String(512), nullable=True)
     id_document_verified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

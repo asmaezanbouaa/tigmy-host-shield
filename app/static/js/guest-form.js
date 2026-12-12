@@ -49,7 +49,10 @@
       if (rules) rules.textContent = (window.RULES_BY_LANG || {})[l] || "";
       const label = document.getElementById("current-lang-label");
       if (label) label.textContent = LANG_LABEL[l] || l.toUpperCase();
-      if (form) renderStep();
+      if (form) {
+        renderStep();
+        applyIdType();
+      }
     }
 
     function showScreen(screen) {
@@ -78,13 +81,29 @@
     const backBtn = document.getElementById("back-btn");
     const nextBtn = document.getElementById("next-btn");
     const submitBtn = document.getElementById("submit-btn");
-    const fileInput = document.getElementById("id_scan");
-    const upload = document.getElementById("id-upload");
-    let idCheck = { file: null, status: "none", code: "" };
+    // Two uploaders: the photo page of a passport (or recto of an ID card), and the verso of an ID card.
+    const ids = {};
+    [["front", "id_scan", ""], ["back", "id_scan_back", "-back"]].forEach(([side, inputId, sfx]) => {
+      ids[side] = {
+        side,
+        sfx,
+        input: document.getElementById(inputId),
+        upload: document.getElementById("id-upload" + sfx),
+        preview: document.getElementById("id-preview" + sfx),
+        previewUrl: null,
+        check: { file: null, status: "none", code: "" },
+      };
+    });
+    const fileInput = ids.front.input;
+    const upload = ids.front.upload;
+    function pickedIdType() {
+      return form?.querySelector('input[name="id_document_type"]:checked')?.value || "";
+    }
+    function needsBack() {
+      return /carte d'identité|id card/i.test(pickedIdType());
+    }
     const ICON_OK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
     const ICON_BAD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
-    const preview = document.getElementById("id-preview");
-    let previewUrl = null;
     const checks = ["accept_internal_rules", "accept_terms"];
 
     function renderStep() {
@@ -162,30 +181,33 @@
           showError(msg("err_id_type"), choices.querySelector("input"));
           return false;
         }
-        const file = document.getElementById("id_scan")?.files?.[0];
-        const upload = document.getElementById("id-upload");
-        if (!file) {
-          upload?.classList.add("is-invalid");
-          showError(msg("err_id_scan"), upload);
-          return false;
-        }
-        if (file.size > MAX_ID_BYTES) {
-          upload?.classList.add("is-invalid");
-          showError(msg("upload_too_big"), upload);
-          return false;
-        }
-        if (idCheck.file !== file || idCheck.status === "error") {
-          runIdCheck(file);
-          showError(msg("id_checking_wait"), upload);
-          return false;
-        }
-        if (idCheck.status === "checking") {
-          showError(msg("id_checking_wait"), upload);
-          return false;
-        }
-        if (idCheck.status !== "ok") {
-          showError(idMsg(idCheck), upload);
-          return false;
+        const sides = needsBack() ? ["front", "back"] : ["front"];
+        for (const side of sides) {
+          const u = ids[side];
+          const file = u.input?.files?.[0];
+          if (!file) {
+            u.upload?.classList.add("is-invalid");
+            showError(msg(side === "back" ? "err_id_back" : "err_id_scan"), u.upload);
+            return false;
+          }
+          if (file.size > MAX_ID_BYTES) {
+            u.upload?.classList.add("is-invalid");
+            showError(msg("upload_too_big"), u.upload);
+            return false;
+          }
+          if (u.check.file !== file || u.check.status === "error") {
+            runIdCheck(side, file);
+            showError(msg("id_checking_wait"), u.upload);
+            return false;
+          }
+          if (u.check.status === "checking") {
+            showError(msg("id_checking_wait"), u.upload);
+            return false;
+          }
+          if (u.check.status !== "ok") {
+            showError(idMsg(u.check), u.upload);
+            return false;
+          }
         }
       }
       clearError();
@@ -198,7 +220,7 @@
       form.reset();
       form.querySelectorAll(".date-invalid, .is-invalid").forEach((el) => el.classList.remove("date-invalid", "is-invalid"));
       document.getElementById("clear-signature")?.click();
-      resetUpload();
+      resetAllUploads();
       current = 1;
       clearError();
     }
@@ -319,35 +341,38 @@
 
     // ---------- ID photo quality (checked on the server, same rules as on submit) ----------
 
-    function showIdCheck(status, text) {
-      const box = document.getElementById("id-check");
+    function showIdCheck(side, status, text) {
+      const u = ids[side];
+      const box = document.getElementById("id-check" + u.sfx);
       if (!box) return;
       box.hidden = status === "none";
       box.className = "g-check-result " + ({ ok: "is-ok", checking: "is-wait" }[status] || "is-bad");
-      document.getElementById("id-check-icon").innerHTML = status === "ok" ? ICON_OK : status === "checking" ? "" : ICON_BAD;
-      document.getElementById("id-check-text").textContent = text || "";
-      upload?.classList.toggle("is-checking", status === "checking");
-      upload?.classList.toggle("is-invalid", status === "bad" || status === "error");
+      document.getElementById("id-check-icon" + u.sfx).innerHTML = status === "ok" ? ICON_OK : status === "checking" ? "" : ICON_BAD;
+      document.getElementById("id-check-text" + u.sfx).textContent = text || "";
+      u.upload?.classList.toggle("is-checking", status === "checking");
+      u.upload?.classList.toggle("is-invalid", status === "bad" || status === "error");
     }
 
-    async function runIdCheck(file) {
-      idCheck = { file, status: "checking", code: "" };
-      showIdCheck("checking", msg("id_checking"));
+    async function runIdCheck(side, file) {
+      const u = ids[side];
+      u.check = { file, status: "checking", code: "" };
+      showIdCheck(side, "checking", msg("id_checking"));
       updateNextState();
       const fd = new FormData();
       fd.append("id_scan", file);
+      fd.append("side", side);
       try {
         const res = await fetch(`/api/form/${form.dataset.token}/check-id`, { method: "POST", body: fd });
         const data = await res.json().catch(() => ({}));
-        if (idCheck.file !== file) return; // a newer photo was chosen meanwhile
+        if (u.check.file !== file) return; // a newer photo was chosen meanwhile
         if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "");
-        idCheck = { file, status: data.ok ? "ok" : "bad", code: data.code || "id_no_document", size: { w: data.width, h: data.height } };
-        showIdCheck(idCheck.status, data.ok ? msg("id_ok") : idMsg(idCheck));
+        u.check = { file, status: data.ok ? "ok" : "bad", code: data.code || "id_no_document", size: { w: data.width, h: data.height } };
+        showIdCheck(side, u.check.status, data.ok ? msg("id_ok") : idMsg(u.check));
         if (data.ok) clearError();
       } catch (e) {
-        if (idCheck.file !== file) return;
-        idCheck = { file, status: "error", code: "id_check_failed" };
-        showIdCheck("error", e.message || msg("id_check_failed"));
+        if (u.check.file !== file) return;
+        u.check = { file, status: "error", code: "id_check_failed" };
+        showIdCheck(side, "error", e.message || msg("id_check_failed"));
       }
       updateNextState();
     }
@@ -358,55 +383,87 @@
     }
 
     function updateNextState() {
-      if (nextBtn) nextBtn.disabled = current === 3 && idCheck.status === "checking";
+      const busy = Object.values(ids).some((u) => u.check.status === "checking");
+      if (nextBtn) nextBtn.disabled = current === 3 && busy;
     }
 
-    function resetUpload() {
-      idCheck = { file: null, status: "none", code: "" };
-      showIdCheck("none");
-      upload?.classList.remove("has-file", "is-invalid", "is-checking");
-      if (preview) {
-        preview.hidden = true;
-        preview.removeAttribute("src");
+    function resetUpload(side) {
+      const u = ids[side];
+      if (!u || !u.input) return;
+      u.input.value = "";
+      u.check = { file: null, status: "none", code: "" };
+      showIdCheck(side, "none");
+      u.upload?.classList.remove("has-file", "is-invalid", "is-checking");
+      if (u.previewUrl) URL.revokeObjectURL(u.previewUrl);
+      u.previewUrl = null;
+      if (u.preview) {
+        u.preview.hidden = true;
+        u.preview.removeAttribute("src");
       }
-      document.getElementById("id-upload-icon")?.removeAttribute("hidden");
-      const title = document.getElementById("id-upload-title");
-      const sub = document.getElementById("id-upload-sub");
-      if (title) title.textContent = msg("upload_title");
+      document.getElementById("id-upload-icon" + u.sfx)?.removeAttribute("hidden");
+      const title = document.getElementById("id-upload-title" + u.sfx);
+      const sub = document.getElementById("id-upload-sub" + u.sfx);
+      if (title) title.textContent = msg(side === "back" ? "upload_title_back" : "upload_title");
       if (sub) sub.textContent = msg("upload_sub");
     }
 
-    fileInput?.addEventListener("change", () => {
-      const file = fileInput.files?.[0];
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      previewUrl = null;
-      if (!file) return resetUpload();
-      upload.classList.add("has-file");
-      upload.classList.toggle("is-invalid", file.size > MAX_ID_BYTES);
-      const title = document.getElementById("id-upload-title");
-      const sub = document.getElementById("id-upload-sub");
-      if (title) title.textContent = file.name;
-      if (sub) sub.textContent = file.size > MAX_ID_BYTES ? msg("upload_too_big") : msg("upload_change");
-      if (file.type.startsWith("image/") && preview) {
-        previewUrl = URL.createObjectURL(file);
-        preview.src = previewUrl;
-        preview.hidden = false;
-        document.getElementById("id-upload-icon")?.setAttribute("hidden", "");
-      } else if (preview) {
-        preview.hidden = true;
-        document.getElementById("id-upload-icon")?.removeAttribute("hidden");
-      }
-      if (file.size <= MAX_ID_BYTES) {
-        clearError();
-        runIdCheck(file);
-      } else {
-        idCheck = { file, status: "bad", code: "upload_too_big" };
-        showIdCheck("bad", msg("upload_too_big"));
-      }
-      updateSubmit();
+    function resetAllUploads() {
+      resetUpload("front");
+      resetUpload("back");
+      applyIdType();
+    }
+
+    // What to ask for depends on the document: passport = one image, national ID card = recto and verso.
+    function applyIdType() {
+      const picked = pickedIdType();
+      const card = needsBack();
+      const passport = /passeport|passport/i.test(picked);
+      document.getElementById("id-uploaders")?.toggleAttribute("hidden", !picked);
+      document.getElementById("id-back-block")?.toggleAttribute("hidden", !card);
+      const label = document.getElementById("id-scan-label");
+      if (label) label.textContent = msg(!picked ? "id_scan" : card ? "id_front_card" : passport ? "id_front_passport" : "id_scan");
+      const backLabel = document.getElementById("id-scan-back-label");
+      if (backLabel) backLabel.textContent = msg("id_back_card");
+      const hint = document.getElementById("id-sides-hint");
+      if (hint) hint.textContent = msg(!picked ? "id_choose_first" : card ? "id_sides_card" : passport ? "id_sides_passport" : "id_sides_other");
+      if (!card && ids.back.check.file) resetUpload("back");
+      updateNextState();
+    }
+
+    Object.values(ids).forEach((u) => {
+      u.input?.addEventListener("change", () => {
+        const side = u.side;
+        const file = u.input.files?.[0];
+        if (u.previewUrl) URL.revokeObjectURL(u.previewUrl);
+        u.previewUrl = null;
+        if (!file) return resetUpload(side);
+        u.upload.classList.add("has-file");
+        u.upload.classList.toggle("is-invalid", file.size > MAX_ID_BYTES);
+        const title = document.getElementById("id-upload-title" + u.sfx);
+        const sub = document.getElementById("id-upload-sub" + u.sfx);
+        if (title) title.textContent = file.name;
+        if (sub) sub.textContent = file.size > MAX_ID_BYTES ? msg("upload_too_big") : msg("upload_change");
+        if (file.type.startsWith("image/") && u.preview) {
+          u.previewUrl = URL.createObjectURL(file);
+          u.preview.src = u.previewUrl;
+          u.preview.hidden = false;
+          document.getElementById("id-upload-icon" + u.sfx)?.setAttribute("hidden", "");
+        } else if (u.preview) {
+          u.preview.hidden = true;
+          document.getElementById("id-upload-icon" + u.sfx)?.removeAttribute("hidden");
+        }
+        if (file.size <= MAX_ID_BYTES) {
+          clearError();
+          runIdCheck(side, file);
+        } else {
+          u.check = { file, status: "bad", code: "upload_too_big" };
+          showIdCheck(side, "bad", msg("upload_too_big"));
+        }
+        updateSubmit();
+      });
+      ["dragenter", "dragover"].forEach((ev) => u.upload?.addEventListener(ev, () => u.upload.classList.add("is-drag")));
+      ["dragleave", "drop"].forEach((ev) => u.upload?.addEventListener(ev, () => u.upload.classList.remove("is-drag")));
     });
-    ["dragenter", "dragover"].forEach((ev) => upload?.addEventListener(ev, () => upload.classList.add("is-drag")));
-    ["dragleave", "drop"].forEach((ev) => upload?.addEventListener(ev, () => upload.classList.remove("is-drag")));
 
     // ---------- Recap ----------
     function renderRecap() {
@@ -457,7 +514,10 @@
     form.querySelectorAll("input").forEach((el) => {
       el.addEventListener("input", () => {
         el.classList.remove("is-invalid");
-        if (el.name === "id_document_type") document.getElementById("id-type-choices")?.classList.remove("is-invalid");
+        if (el.name === "id_document_type") {
+          document.getElementById("id-type-choices")?.classList.remove("is-invalid");
+          applyIdType();
+        }
       });
     });
     ["arrival_date", "departure_date"].forEach((n) => {
@@ -522,6 +582,7 @@
       fd.append("accept_terms", "true");
       fd.append("signature_data_url", sig);
       fd.append("id_scan", fileInput.files[0]);
+      if (needsBack()) fd.append("id_scan_back", ids.back.input.files[0]);
 
       const token = form.dataset.token;
       try {
@@ -532,11 +593,14 @@
           if (detail && typeof detail === "object" && !Array.isArray(detail) && detail.code) {
             setBusy(false);
             if (detail.code.startsWith("id_")) {
-              idCheck = { file: fileInput.files[0], status: "bad", code: detail.code, size: { w: detail.width, h: detail.height } };
+              const side = detail.side === "back" ? "back" : "front";
+              ids[side].check = { file: ids[side].input.files[0], status: "bad", code: detail.code === "id_back_missing" ? "err_id_back" : detail.code, size: { w: detail.width, h: detail.height } };
               goTo(3);
-              showIdCheck("bad", idMsg(idCheck));
+              showIdCheck(side, "bad", idMsg(ids[side].check));
+              showError(idMsg(ids[side].check));
+              return;
             }
-            showError(detail.code.startsWith("id_") ? idMsg(idCheck) : msg(detail.code) || detail.message);
+            showError(msg(detail.code) || detail.message);
             return;
           }
           let errMsg = msg("err_generic");
@@ -552,6 +616,7 @@
     });
 
     renderStep();
+    applyIdType();
   }
 
   if (document.readyState === "loading") {

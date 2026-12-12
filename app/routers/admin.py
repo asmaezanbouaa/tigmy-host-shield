@@ -851,6 +851,7 @@ async def submission_detail(
             "id_retention_hours": settings.id_retention_hours_after_verify,
             "id_pending_verification": id_pending,
             "has_id_preview": has_id_file and id_file_exists,
+            "has_id_back_preview": bool(sub.id_document_back_path) and absolute_path(sub.id_document_back_path).exists(),
             "ai_enabled": settings.ai_verification_enabled,
             "ai_provider_label": settings.ai_provider_label,
             "ai_setup_hint": _ai_setup_hint(),
@@ -1157,6 +1158,43 @@ async def id_document_preview(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return Response(content=data, media_type=media, headers={"Cache-Control": "private, max-age=300"})
+
+
+@router.get("/submissions/{public_id}/id-preview-back")
+async def id_document_back_preview(
+    public_id: str,
+    db: Session = Depends(get_db),
+    admin: AdminUser = Depends(get_current_admin),
+):
+    """Inline preview of the back side (verso) of an ID card."""
+    sub = _get_sub(db, admin, public_id)
+    if not sub or not sub.id_document_back_path:
+        raise HTTPException(status_code=404, detail="Verso introuvable")
+    path = absolute_path(sub.id_document_back_path)
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="Fichier du verso introuvable")
+    try:
+        data, media = get_preview_image(path)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return Response(content=data, media_type=media, headers={"Cache-Control": "private, max-age=300"})
+
+
+@router.get("/submissions/{public_id}/id-document-back")
+async def download_id_document_back(
+    public_id: str,
+    db: Session = Depends(get_db),
+    admin: AdminUser = Depends(get_current_admin),
+):
+    """Download the original verso file."""
+    sub = _get_sub(db, admin, public_id)
+    if not sub or not sub.id_document_back_path:
+        raise HTTPException(status_code=404, detail="Verso introuvable")
+    path = absolute_path(sub.id_document_back_path)
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="Fichier du verso introuvable")
+    media = "application/pdf" if path.suffix.lower() == ".pdf" else ("image/png" if path.suffix.lower() == ".png" else "image/jpeg")
+    return FileResponse(path, media_type=media, filename=path.name)
 
 
 @router.get("/submissions/{public_id}/id-document")

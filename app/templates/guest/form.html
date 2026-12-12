@@ -192,7 +192,9 @@
               <input class="g-input" id="f-idnum" type="text" name="id_document_number" required maxlength="128" autocapitalize="characters" autocomplete="off" spellcheck="false">
             </div>
             <div class="g-field">
-              <span class="g-label"><span data-i18n="id_scan">Photo de la pièce d'identité</span><span class="g-req">*</span></span>
+              <span class="g-label"><span id="id-scan-label">Photo de la pièce d'identité</span><span class="g-req">*</span></span>
+              <p class="g-hint" id="id-sides-hint" style="margin:0 0 8px"></p>
+              <div id="id-uploaders" hidden>
               <div class="g-tips">
                 <p class="g-tips__title" data-i18n="id_tips_title">Ce que nous acceptons :</p>
                 <ul>
@@ -213,7 +215,22 @@
                 <span class="g-check-result__icon" id="id-check-icon"></span>
                 <span id="id-check-text"></span>
               </div>
+              <div id="id-back-block" hidden style="margin-top:14px">
+                <span class="g-label"><span id="id-scan-back-label">Verso de la carte</span><span class="g-req">*</span></span>
+                <label class="g-upload" id="id-upload-back">
+                  <input type="file" name="id_scan_back" id="id_scan_back" accept="image/jpeg,image/png,application/pdf">
+                  <img class="g-upload__preview" id="id-preview-back" alt="" hidden>
+                  <span class="g-upload__icon" id="id-upload-icon-back">{{ icon("camera") }}</span>
+                  <span class="g-upload__title" id="id-upload-title-back" data-i18n="upload_title_back">Touchez pour photographier le verso</span>
+                  <span class="g-upload__sub" id="id-upload-sub-back" data-i18n="upload_sub">ou choisir un fichier · JPG, PNG, PDF · 10 Mo max</span>
+                </label>
+                <div class="g-check-result" id="id-check-back" hidden role="status" aria-live="polite">
+                  <span class="g-check-result__icon" id="id-check-icon-back"></span>
+                  <span id="id-check-text-back"></span>
+                </div>
+              </div>
               <div class="g-privacy" style="margin-top:6px">{{ icon("lock") }}<p data-i18n="id_privacy">Votre pièce est chiffrée en transit et supprimée {{ id_retention_hours }} h après vérification par l'hôte.</p></div>
+              </div>
             </div>
           </div>
         </div>

@@ -190,9 +190,15 @@ async def guest_success_page(request: Request, token: str, db: Session = Depends
     )
 
 
-def _id_quality_error(result) -> HTTPException:
+def _id_quality_error(result, side: str = "front") -> HTTPException:
     size = {k: result.metrics[k] for k in ("width", "height") if k in result.metrics}
-    return HTTPException(status_code=400, detail={"code": f"id_{result.code}", "message": result.message, **size})
+    return HTTPException(status_code=400, detail={"code": f"id_{result.code}", "message": result.message, "side": side, **size})
+
+
+def needs_back_side(id_document_type: str) -> bool:
+    """A national ID card is photographed on both sides (recto and verso); a passport needs one image."""
+    t = (id_document_type or "").lower()
+    return "carte d'identité" in t or "id card" in t
 
 
 @router.post("/api/form/{token}/check-id")
@@ -201,6 +207,7 @@ async def check_id_photo(
     request: Request,
     db: Session = Depends(get_db),
     id_scan: UploadFile = File(...),
+    side: str = Form("front"),
 ):
     """Instant quality check while the guest is still on the ID step (same rules as on submit)."""
     ip_key = client_ip(request)
@@ -214,7 +221,7 @@ async def check_id_photo(
     if not data or len(data) > 10 * 1024 * 1024:
         return {"ok": False, "code": "id_too_large" if data else "id_unreadable"}
     id_photo_checks.hit(ip_key)
-    result = await asyncio.to_thread(check_id_image, data, id_scan.filename or "")
+    result = await asyncio.to_thread(check_id_image, data, id_scan.filename or "", "back" if side == "back" else "front")
     size = {k: result.metrics[k] for k in ("width", "height") if k in result.metrics}
     return {"ok": result.ok, "code": "ok" if result.ok else f"id_{result.code}", "message": result.message, **size}
 
@@ -239,6 +246,7 @@ async def submit_guest_form(
     accept_terms: str = Form(...),
     signature_data_url: str = Form(...),
     id_scan: UploadFile = File(...),
+    id_scan_back: UploadFile | None = File(None),
 ):
     ip_key = client_ip(request)
     if guest_submissions.is_limited(ip_key):
@@ -286,6 +294,17 @@ async def submit_guest_form(
     if not quality.ok:
         raise _id_quality_error(quality)
 
+    back_bytes = None
+    if needs_back_side(payload.id_document_type):
+        if id_scan_back is None or not id_scan_back.filename:
+            raise HTTPException(status_code=400, detail={"code": "id_back_missing", "message": "Verso required", "side": "back"})
+        back_bytes = await id_scan_back.read()
+        if not back_bytes:
+            raise HTTPException(status_code=400, detail={"code": "id_back_missing", "message": "Verso required", "side": "back"})
+        back_quality = await asyncio.to_thread(check_id_image, back_bytes, id_scan_back.filename or "", "back")
+        if not back_quality.ok:
+            raise _id_quality_error(back_quality, "back")
+
     submission = Submission(
         form_link_id=link.id,
         section_id=link.section_id,
@@ -321,12 +340,18 @@ async def submit_guest_form(
         id_rel = save_id_document(
             id_bytes, id_scan.filename or "id.jpg", submission.public_id
         )
+        id_back_rel = (
+            save_id_document(back_bytes, id_scan_back.filename or "id-verso.jpg", submission.public_id)
+            if back_bytes
+            else None
+        )
     except ValueError as exc:
         db.rollback()
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     submission.signature_path = sig_rel
     submission.id_document_path = id_rel
+    submission.id_document_back_path = id_back_rel
 
     create_submission_pdfs(db, submission, sig_rel)
 
